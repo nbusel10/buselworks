@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Sans, JetBrains_Mono, Outfit } from "next/font/google";
+import { Analytics } from "@/components/Analytics";
 import { JsonLd } from "@/components/JsonLd";
 import { isStaging, SITE, siteJsonLd } from "@/lib/seo";
 import "./globals.css";
@@ -106,6 +107,7 @@ export default function RootLayout({
       <body className="min-h-full antialiased">
         <JsonLd data={siteJsonLd} />
         {children}
+        <Analytics />
       </body>
     </html>
   );
