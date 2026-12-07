@@ -1,0 +1,89 @@
+# Merge these inputs + steps into the site's existing Production workflow.
+# Replace ORIGIN_JSON / PUBLISH_DIR / ROUTES / CONFIG / FTP_SERVER_DIR for the project.
+# Full protocol: docs/indexnow.md
+
+# --- add to workflow_dispatch.inputs ---
+# indexnow_scope:
+#   description: "IndexNow after deploy. auto = bootstrap all pages on first success, then only changes; initial = force all pages; skip = deploy without notifying (still advances the manifest)."
+#   type: choice
+#   options: [auto, initial, skip]
+#   default: auto
+# indexnow_urls:
+#   description: "Optional comma-separated canonical URLs. When set, overrides scope and submits only these URLs."
+#   required: false
+#   type: string
+#   default: ""
+
+      - name: Fetch previous IndexNow manifest
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p .indexnow-previous
+          ORIGIN="$(node -e "console.log(JSON.parse(require('fs').readFileSync('src/seo-routes.json','utf8')).origin)")"
+          if curl -fsSL -o .indexnow-previous/indexnow-manifest.json "${ORIGIN}/indexnow-manifest.json"; then
+            echo "Loaded previous IndexNow manifest from ${ORIGIN}/indexnow-manifest.json"
+          else
+            echo "No previous IndexNow manifest on production yet."
+            rm -f .indexnow-previous/indexnow-manifest.json
+          fi
+
+      - name: Write current IndexNow manifest
+        run: |
+          mkdir -p .indexnow-current
+          node scripts/indexnow.mjs \
+            --mode dry-run \
+            --scope auto \
+            --publish-dir out \
+            --routes src/seo-routes.json \
+            --config src/indexnow.json \
+            --write-manifest .indexnow-current/indexnow-manifest.json \
+            --skip-key-check
+
+      # Existing FTP upload step must exclude the new manifest:
+      #   **/indexnow-manifest.json
+      # and keep dangerous-clean-slate: false
+
+      - name: Notify IndexNow
+        id: indexnow
+        if: ${{ inputs.indexnow_scope != 'skip' }}
+        continue-on-error: true
+        env:
+          INDEXNOW_SCOPE: ${{ inputs.indexnow_scope }}
+          INDEXNOW_URLS: ${{ inputs.indexnow_urls }}
+        run: |
+          set -euo pipefail
+          PREV=""
+          if [ -f .indexnow-previous/indexnow-manifest.json ]; then
+            PREV="--previous-manifest .indexnow-previous/indexnow-manifest.json"
+          fi
+          if [ -n "${INDEXNOW_URLS}" ]; then
+            node scripts/indexnow.mjs \
+              --mode submit \
+              --scope urls \
+              --urls "${INDEXNOW_URLS}" \
+              --publish-dir out \
+              --routes src/seo-routes.json \
+              --config src/indexnow.json \
+              $PREV \
+              --hard-fail
+          else
+            node scripts/indexnow.mjs \
+              --mode submit \
+              --scope "${INDEXNOW_SCOPE}" \
+              --publish-dir out \
+              --routes src/seo-routes.json \
+              --config src/indexnow.json \
+              $PREV \
+              --hard-fail
+          fi
+
+      - name: Publish IndexNow manifest
+        if: ${{ inputs.indexnow_scope == 'skip' || steps.indexnow.outcome == 'success' }}
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./.indexnow-current/
+          server-dir: ${{ secrets.FTP_SERVER_DIR }}
+          dangerous-clean-slate: false

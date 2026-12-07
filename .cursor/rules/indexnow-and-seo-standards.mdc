@@ -1,0 +1,26 @@
+---
+description: Buselworks technical SEO, AI visibility, and required IndexNow for all website builds
+alwaysApply: true
+---
+
+# Buselworks SEO + IndexNow (required)
+
+IndexNow is a **standard launch requirement** for every Buselworks production website, including new builds and production SEO retrofits.
+
+## Canonical docs (this repo)
+
+- `docs/buselworks-technical-seo-ai-visibility.md` — technical SEO and AI visibility standard
+- `docs/indexnow.md` — IndexNow protocol, retries, manual workflows, testing, architecture adaptations
+- `docs/templates/indexnow/` — copy pack (script, config examples, GitHub workflow snippets, WordPress notes)
+
+Reference implementation: Dr. Bluma Sapir (`drblumasapir.com`).
+
+## When building or changing a client site
+
+1. Follow the technical SEO / AI visibility standard (crawlable first HTML, one route registry, robots split, structured data, `llms.txt`, build gates).
+2. Ship IndexNow: unique `{key}.txt`, manifest diff, automatic production submit, withhold baseline on failure, manual workflow, dry-run testing.
+3. Adapt paths for the architecture (React/Vite, Next.js static export, static HTML/PHP, WordPress) using `docs/indexnow.md` — do not change the protocol.
+4. Never submit staging/preview hosts, assets, or 404 URLs.
+5. Keep FTP `dangerous-clean-slate: false` (or equivalent) so verification files and the previous IndexNow baseline survive.
+
+Do not treat IndexNow as optional. If a site is missing it, call that out and implement it before calling production SEO complete.

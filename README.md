@@ -13,6 +13,16 @@ Marketing site for [Buselworks](https://buselworks.com) — boutique web design 
 
 The site uses the simpler ivory design (formerly `/v2`) as the primary experience at `/`.
 
+## Agency standards
+
+Client and future website builds follow:
+
+- [`docs/buselworks-technical-seo-ai-visibility.md`](docs/buselworks-technical-seo-ai-visibility.md) — technical SEO and AI visibility
+- [`docs/indexnow.md`](docs/indexnow.md) — **required** IndexNow template (key, manifest diff, production submits, retries, manual workflow, testing)
+- [`docs/templates/indexnow/`](docs/templates/indexnow/) — copy pack for React/Vite, Next.js, static HTML/PHP, and WordPress
+
+Reference production IndexNow: [drblumasapir.com](https://drblumasapir.com).
+
 ## Setup
 
 ```bash
