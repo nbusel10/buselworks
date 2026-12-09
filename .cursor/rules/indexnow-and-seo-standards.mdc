@@ -10,10 +10,10 @@ IndexNow is a **standard launch requirement** for every Buselworks production we
 ## Canonical docs (this repo)
 
 - `docs/buselworks-technical-seo-ai-visibility.md` — technical SEO and AI visibility standard
-- `docs/indexnow.md` — IndexNow protocol, retries, manual workflows, testing, architecture adaptations
+- `docs/indexnow.md` — IndexNow protocol, FTP safety, retries, manual workflows, testing, architecture adaptations
 - `docs/templates/indexnow/` — copy pack (script, config examples, GitHub workflow snippets, WordPress notes)
 
-Reference implementation: Dr. Bluma Sapir (`drblumasapir.com`).
+Reference implementation: Dr. Bluma Sapir (`drblumasapir.com`), including the manifest FTP recovery.
 
 ## When building or changing a client site
 
@@ -23,4 +23,12 @@ Reference implementation: Dr. Bluma Sapir (`drblumasapir.com`).
 4. Never submit staging/preview hosts, assets, or 404 URLs.
 5. Keep FTP `dangerous-clean-slate: false` (or equivalent) so verification files and the previous IndexNow baseline survive.
 
-Do not treat IndexNow as optional. If a site is missing it, call that out and implement it before calling production SEO complete.
+## Hard rules from the Bluma FTP incident
+
+- **Never** FTP `indexnow-manifest.json` from a one-file folder (for example `local-dir: ./.indexnow-current/`). `FTP-Deploy-Action` sync-deletes missing server files and will delete `{key}.txt` / wipe production.
+- Stage the manifest into the full publish tree, then FTP that full tree.
+- After the entire deploy workflow, verify `/{key}.txt` is still HTTP 200 with the exact plain-text key.
+- CI IndexNow submits must use `--hard-fail`. Soft-fail + publish-on-success advances the baseline and permanently discards pending URLs.
+- Preserve existing site keys and website functionality; do not rotate keys unless recovery requires it.
+
+Do not treat IndexNow as optional. If a site is missing it, or still has the one-file manifest FTP pattern, call that out and fix it before calling production SEO complete.

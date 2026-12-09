@@ -3,6 +3,9 @@ name: IndexNow
 # Manual troubleshooting / one-off submissions. Does not deploy the site.
 # Prefer the Production workflow's IndexNow step for normal releases.
 # Adapt publish-dir / routes / config / FTP paths per architecture.
+#
+# CRITICAL (Bluma incident): Never FTP the manifest from .indexnow-current/ or any
+# one-file folder. Stage into the full publish tree with --publishable, then FTP that tree.
 on:
   workflow_dispatch:
     inputs:
@@ -79,6 +82,7 @@ jobs:
             --publish-dir out \
             --routes src/seo-routes.json \
             --config src/indexnow.json \
+            --asset-normalize next \
             --write-manifest .indexnow-current/indexnow-manifest.json \
             --skip-key-check
 
@@ -108,7 +112,7 @@ jobs:
             echo "Key file returned HTML content-type: ${TYPE}"
             exit 1
           fi
-          CLEAN="$(printf '%s' "${BODY}" | tr -d '\r' | sed 's/^\xEF\xBB\xBF//')"
+          CLEAN="$(printf '%s' "${BODY}" | tr -d '\r' | sed 's/^\xEF\xBB\xBF//' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           if echo "${CLEAN}" | grep -Eiq '<!DOCTYPE|<html|<body'; then
             echo "Key file looks like an HTML fallback page"
             exit 1
@@ -149,6 +153,7 @@ jobs:
               --publish-dir out \
               --routes src/seo-routes.json \
               --config src/indexnow.json \
+              --asset-normalize next \
               $PREV \
               --skip-key-check \
               ${FAIL_MODE}
@@ -159,9 +164,48 @@ jobs:
               --publish-dir out \
               --routes src/seo-routes.json \
               --config src/indexnow.json \
+              --asset-normalize next \
               $PREV \
               --skip-key-check \
               ${FAIL_MODE}
+          fi
+
+      - name: Stage IndexNow manifest for upload
+        if: ${{ inputs.scope != 'verify-only' && (inputs.dry_run == false || inputs.dry_run == 'false') && steps.indexnow.outcome == 'success' }}
+        env:
+          SCOPE: ${{ inputs.scope }}
+          URLS: ${{ inputs.urls }}
+        run: |
+          set -euo pipefail
+          PREV=""
+          if [ -f .indexnow-previous/indexnow-manifest.json ]; then
+            PREV="--previous-manifest .indexnow-previous/indexnow-manifest.json"
+          fi
+          if [ "${SCOPE}" = "urls" ]; then
+            node scripts/indexnow.mjs \
+              --mode dry-run \
+              --scope urls \
+              --urls "${URLS}" \
+              --publish-dir out \
+              --routes src/seo-routes.json \
+              --config src/indexnow.json \
+              --asset-normalize next \
+              $PREV \
+              --publishable \
+              --write-manifest out/indexnow-manifest.json \
+              --skip-key-check
+          else
+            node scripts/indexnow.mjs \
+              --mode dry-run \
+              --scope "${SCOPE}" \
+              --publish-dir out \
+              --routes src/seo-routes.json \
+              --config src/indexnow.json \
+              --asset-normalize next \
+              $PREV \
+              --publishable \
+              --write-manifest out/indexnow-manifest.json \
+              --skip-key-check
           fi
 
       - name: Publish IndexNow manifest
@@ -171,6 +215,14 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ./.indexnow-current/
+          local-dir: ./out/
           server-dir: ${{ secrets.FTP_SERVER_DIR }}
           dangerous-clean-slate: false
+
+      - name: Verify IndexNow key still public
+        if: ${{ always() && !cancelled() && (inputs.dry_run == false || inputs.dry_run == 'false') }}
+        run: |
+          node scripts/indexnow.mjs \
+            --verify-key-only \
+            --routes src/seo-routes.json \
+            --config src/indexnow.json

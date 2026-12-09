@@ -1,6 +1,10 @@
 # IndexNow copy pack
 
-Copy these files into a client repository and adapt paths. Behavior and protocol live in [`../../indexnow.md`](../../indexnow.md). Reference: Dr. Bluma Sapir.
+Copy these files into a client repository and adapt paths. Behavior and protocol live in [`../../indexnow.md`](../../indexnow.md). Reference: Dr. Bluma Sapir (including the full-tree manifest FTP recovery).
+
+## Hard rule
+
+Never set FTP `local-dir` to `.indexnow-current/` or any one-file manifest folder. Stage `indexnow-manifest.json` into the full publish tree, FTP that tree, then run the post-workflow live key check. CI submits must use `--hard-fail`.
 
 ## Files
 
@@ -10,8 +14,9 @@ Copy these files into a client repository and adapt paths. Behavior and protocol
 | `key.txt.example` | `public/{YOUR_KEY}.txt` (rename file to `{key}.txt`; body = key only) |
 | `indexnow.mjs` | `scripts/indexnow.mjs` |
 | `routes.example.json` | Shape for `--routes` / project route registry bridge |
-| `github-production-snippet.yml` | Merge into the existing production deploy workflow |
+| `github-production-snippet.yml` | Merge into the existing production deploy workflow (full-tree FTP + post-workflow key check) |
 | `github-indexnow-workflow.yml` | `.github/workflows/indexnow.yml` |
+| `wordpress.md` | WordPress adaptation notes |
 
 ## Minimal package scripts
 
@@ -30,5 +35,17 @@ Adjust `--publish-dir`, `--routes`, and `--config` for the architecture (see par
 
 ```
 .tmp-indexnow-manifest.json
+.tmp-indexnow-previous.json
+.tmp-indexnow-publishable.json
 .tmp-indexnow-changed.json
+.indexnow-previous/
+.indexnow-current/
 ```
+
+## Hardening checklist (required in CI)
+
+- `--hard-fail` on production / live manual submits; withhold manifest on failure
+- `--publishable` when writing `out/indexnow-manifest.json` after `urls` scope (merge baseline)
+- HTTP **202** logged as pending key validation; post-workflow `--verify-key-only`
+- Manifest FTP: `local-dir: ./out/` only — never `.indexnow-current/`
+- Staging deploy jobs must not call IndexNow

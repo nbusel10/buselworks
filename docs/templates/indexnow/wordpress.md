@@ -36,5 +36,7 @@ Use with [`../../indexnow.md`](../../indexnow.md). WordPress must meet the same 
 
 - Submit draft, private, password, or `noindex` URLs
 - Submit staging hosts
-- Advance the baseline after a failed POST
+- Advance the baseline after a failed key check or POST
+- Soft-fail a key/API error and then write the successful baseline (that permanently discards pending URLs)
 - Rely on a plugin that cannot withhold the baseline on failure
+- Replace or delete the public `{key}.txt` response while updating the baseline

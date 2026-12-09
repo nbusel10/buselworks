@@ -120,3 +120,7 @@ npm run build
 ```
 
 Output lands in `out/`. Enable Formspree spam protection / domain restriction in the Formspree dashboard for extra filtering on top of the contact-form honeypot.
+
+### IndexNow (production only)
+
+After you approve the production deploy job, GitHub notifies search engines for changed canonical URLs only. Staging never calls IndexNow. Local checks: `npm run indexnow:dry-run` and `npm run indexnow:dry-run:initial` (after a production-shaped `npm run build`). Details: [`docs/indexnow.md`](docs/indexnow.md) and [`docs/indexnow-buselworks-regression-report.md`](docs/indexnow-buselworks-regression-report.md).

@@ -1,8 +1,13 @@
 # Merge these inputs + steps into the site's existing Production workflow.
-# Replace ORIGIN_JSON / PUBLISH_DIR / ROUTES / CONFIG / FTP_SERVER_DIR for the project.
+# Replace publish-dir / routes / config / FTP_SERVER_DIR for the project.
 # Full protocol: docs/indexnow.md
+#
+# CRITICAL (Bluma incident): Never FTP the manifest from a one-file folder such as
+# .indexnow-current/. SamKirkland/FTP-Deploy-Action sync-deletes server files that
+# are missing from local-dir, which deletes {key}.txt and can wipe production.
+# Always stage the manifest into the full publish tree, then FTP that tree again.
 
-# --- add to workflow_dispatch.inputs ---
+# --- add to workflow_dispatch.inputs (production job only) ---
 # indexnow_scope:
 #   description: "IndexNow after deploy. auto = bootstrap all pages on first success, then only changes; initial = force all pages; skip = deploy without notifying (still advances the manifest)."
 #   type: choice
@@ -13,6 +18,11 @@
 #   required: false
 #   type: string
 #   default: ""
+
+# --- production job env (when deploy also runs on push) ---
+# env:
+#   INDEXNOW_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.indexnow_scope || 'auto' }}
+#   INDEXNOW_URLS: ${{ github.event_name == 'workflow_dispatch' && inputs.indexnow_urls || '' }}
 
       - name: Fetch previous IndexNow manifest
         continue-on-error: true
@@ -36,26 +46,27 @@
             --publish-dir out \
             --routes src/seo-routes.json \
             --config src/indexnow.json \
+            --asset-normalize next \
             --write-manifest .indexnow-current/indexnow-manifest.json \
             --skip-key-check
 
       # Existing FTP upload step must exclude the new manifest:
       #   **/indexnow-manifest.json
       # and keep dangerous-clean-slate: false
+      # local-dir must be the full site tree (e.g. ./out/), never ./.indexnow-current/
 
       - name: Notify IndexNow
         id: indexnow
-        if: ${{ inputs.indexnow_scope != 'skip' }}
+        if: ${{ env.INDEXNOW_SCOPE != 'skip' }}
         continue-on-error: true
-        env:
-          INDEXNOW_SCOPE: ${{ inputs.indexnow_scope }}
-          INDEXNOW_URLS: ${{ inputs.indexnow_urls }}
         run: |
           set -euo pipefail
           PREV=""
           if [ -f .indexnow-previous/indexnow-manifest.json ]; then
             PREV="--previous-manifest .indexnow-previous/indexnow-manifest.json"
           fi
+          # Always --hard-fail in CI. Soft-fail + publish-on-success would advance
+          # the baseline without submitting and permanently discard pending URLs.
           if [ -n "${INDEXNOW_URLS}" ]; then
             node scripts/indexnow.mjs \
               --mode submit \
@@ -64,6 +75,7 @@
               --publish-dir out \
               --routes src/seo-routes.json \
               --config src/indexnow.json \
+              --asset-normalize next \
               $PREV \
               --hard-fail
           else
@@ -73,17 +85,77 @@
               --publish-dir out \
               --routes src/seo-routes.json \
               --config src/indexnow.json \
+              --asset-normalize next \
               $PREV \
               --hard-fail
           fi
 
+      # Stage into the full publish tree with --publishable (urls scope merges baseline).
+      - name: Stage IndexNow manifest for upload
+        if: ${{ env.INDEXNOW_SCOPE == 'skip' || steps.indexnow.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          PREV=""
+          if [ -f .indexnow-previous/indexnow-manifest.json ]; then
+            PREV="--previous-manifest .indexnow-previous/indexnow-manifest.json"
+          fi
+          if [ "${INDEXNOW_SCOPE}" = "skip" ]; then
+            node scripts/indexnow.mjs \
+              --mode dry-run \
+              --scope auto \
+              --publish-dir out \
+              --routes src/seo-routes.json \
+              --config src/indexnow.json \
+              --asset-normalize next \
+              $PREV \
+              --publishable \
+              --write-manifest out/indexnow-manifest.json \
+              --skip-key-check
+          elif [ -n "${INDEXNOW_URLS}" ]; then
+            node scripts/indexnow.mjs \
+              --mode dry-run \
+              --scope urls \
+              --urls "${INDEXNOW_URLS}" \
+              --publish-dir out \
+              --routes src/seo-routes.json \
+              --config src/indexnow.json \
+              --asset-normalize next \
+              $PREV \
+              --publishable \
+              --write-manifest out/indexnow-manifest.json \
+              --skip-key-check
+          else
+            node scripts/indexnow.mjs \
+              --mode dry-run \
+              --scope "${INDEXNOW_SCOPE}" \
+              --publish-dir out \
+              --routes src/seo-routes.json \
+              --config src/indexnow.json \
+              --asset-normalize next \
+              $PREV \
+              --publishable \
+              --write-manifest out/indexnow-manifest.json \
+              --skip-key-check
+          fi
+
       - name: Publish IndexNow manifest
-        if: ${{ inputs.indexnow_scope == 'skip' || steps.indexnow.outcome == 'success' }}
+        id: indexnow_manifest_ftp
+        if: ${{ env.INDEXNOW_SCOPE == 'skip' || steps.indexnow.outcome == 'success' }}
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ./.indexnow-current/
+          local-dir: ./out/
           server-dir: ${{ secrets.FTP_SERVER_DIR }}
           dangerous-clean-slate: false
+
+      # Required regression gate: key must still be public after the whole workflow,
+      # including after a failed IndexNow step or a manifest FTP. Do not remove.
+      - name: Verify IndexNow key still public
+        if: ${{ always() && !cancelled() }}
+        run: |
+          node scripts/indexnow.mjs \
+            --verify-key-only \
+            --routes src/seo-routes.json \
+            --config src/indexnow.json

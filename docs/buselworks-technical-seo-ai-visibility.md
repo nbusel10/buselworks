@@ -50,9 +50,12 @@ After a successful production deploy, notify participating search engines of add
 - Submit only production canonical URLs from the route registry (plus deleted URLs retained in the previous manifest).
 - Never submit staging, previews, assets, or the 404 page.
 - IndexNow failures must not fail the website deploy, and must not advance the fingerprint baseline (so the next production deploy retries the same set).
+- Never FTP the manifest from a one-file folder; stage it into the full publish tree and sync that tree (Bluma incident: one-file FTP deleted `{key}.txt` after HTTP 202).
+- After the entire workflow, verify `{key}.txt` is still publicly accessible.
+- Key-check / submit failures in CI must hard-fail so pending URLs are not discarded by advancing the baseline.
 - Dry-run locally before the first live submission. Keep a manual IndexNow workflow for verify / initial / URL troubleshooting.
 
-Full protocol, architecture adaptations, workflow snippets, and testing requirements: [`indexnow.md`](./indexnow.md).
+Full protocol, architecture adaptations, workflow snippets, and regression tests: [`indexnow.md`](./indexnow.md).
 
 ## Build gate
 
@@ -64,4 +67,4 @@ On the canonical host, redirect HTTP to HTTPS, www to the apex (or the chosen pr
 
 ## Deployment
 
-FTP / static uploads must keep `dangerous-clean-slate: false` (or equivalent) so Search Console verification files and the previous IndexNow manifest survive until a successful notification publishes the new manifest. Exclude `indexnow-manifest.json` from the main site upload; publish it only after IndexNow succeeds or the operator explicitly chooses `skip`.
+FTP / static uploads must keep `dangerous-clean-slate: false` (or equivalent) so Search Console verification files and the previous IndexNow manifest survive until a successful notification publishes the new manifest. Exclude `indexnow-manifest.json` from the main site upload; publish it only after IndexNow succeeds or the operator explicitly chooses `skip`, and only by syncing the **full** publish tree (never a manifest-only directory).

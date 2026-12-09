@@ -12,9 +12,13 @@
  * IndexNow attempt (or an explicit skip). That way a failed submission is
  * retried automatically on the next production deploy.
  *
+ * Next.js static export (--asset-normalize next, trailing-slash canonicals):
+ *   Use for sites with output: export and trailingSlash: true.
+ * Vite static sites: pass --asset-normalize vite (default in CLI is vite when omitted from examples).
+ *
  * Usage:
  *   node scripts/indexnow.mjs --mode dry-run --scope auto --publish-dir ./out --routes ./src/seo-routes.json --config ./src/indexnow.json
- *   node scripts/indexnow.mjs --mode submit --scope urls --urls https://example.com/about --publish-dir ./out --routes ./src/seo-routes.json --config ./src/indexnow.json
+ *   node scripts/indexnow.mjs --mode submit --scope urls --urls https://example.com/about/ --publish-dir ./out --routes ./src/seo-routes.json --config ./src/indexnow.json
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -39,9 +43,11 @@ Options:
   --previous-manifest <path>     manifest from the last successful IndexNow deploy
   --write-manifest <path>        write the current page fingerprint manifest
   --endpoint <url>               override API endpoint
-  --asset-normalize <vite|next|none>  strip churny asset hashes (default: vite)
+  --asset-normalize <vite|next|none>  strip churny asset hashes (default: next)
   --skip-key-check               do not fetch the live key file
   --require-key-check            fetch and validate the live key file even in dry-run
+  --verify-key-only              fetch and validate the live key file, then exit
+  --publishable                  with --write-manifest, merge baseline for --scope urls
   --soft-fail                    exit 0 after logging IndexNow/API failures
   --hard-fail                    exit non-zero on IndexNow/API failures (CI manifest gate)
 `);
@@ -59,9 +65,11 @@ function parseArgs(argv) {
     previousManifest: null,
     writeManifest: null,
     endpoint: null,
-    assetNormalize: "vite",
+    assetNormalize: "next",
     skipKeyCheck: false,
     requireKeyCheck: false,
+    verifyKeyOnly: false,
+    publishable: false,
     softFail: null,
   };
 
@@ -128,6 +136,12 @@ function parseArgs(argv) {
       case "--require-key-check":
         options.requireKeyCheck = true;
         break;
+      case "--verify-key-only":
+        options.verifyKeyOnly = true;
+        break;
+      case "--publishable":
+        options.publishable = true;
+        break;
       case "--soft-fail":
         options.softFail = true;
         break;
@@ -143,9 +157,9 @@ function parseArgs(argv) {
     }
   }
 
-  if (!options.publishDir) usage("--publish-dir is required");
   if (!options.routesPath) usage("--routes is required");
   if (!options.configPath) usage("--config is required");
+  if (!options.verifyKeyOnly && !options.publishDir) usage("--publish-dir is required");
 
   if (options.softFail === null) {
     // Local submit defaults to soft-fail. CI production uses --hard-fail so the
@@ -223,6 +237,27 @@ function buildManifest(pages, origin, key) {
   };
 }
 
+/** For --scope urls after a successful submit: advance only submitted URLs; keep prior fingerprints for the rest. */
+function buildPublishablePages(currentPages, previousManifest, scope, submittedUrls) {
+  if (scope !== "urls") {
+    return currentPages;
+  }
+
+  const previousPages = previousManifest?.pages ?? {};
+  const submitted = new Set(submittedUrls);
+  const pages = { ...previousPages };
+
+  for (const url of submitted) {
+    if (currentPages[url]) {
+      pages[url] = currentPages[url];
+    } else {
+      delete pages[url];
+    }
+  }
+
+  return pages;
+}
+
 function loadPreviousManifest(path) {
   if (!path) return null;
   if (!existsSync(path)) {
@@ -259,7 +294,9 @@ function normalizeProductionUrl(raw, origin) {
     throw new Error(`off-host or non-canonical: ${raw}`);
   }
   let path = parsed.pathname;
-  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+  // Match Next.js trailingSlash: true canonicals used on this site.
+  if (!path || path === "/") return `${origin}/`;
+  if (!path.endsWith("/")) path = `${path}/`;
   return `${origin}${path}`;
 }
 
@@ -381,7 +418,16 @@ async function submitUrls({ endpoint, host, key, keyLocation, urls }) {
     const status = response.status;
 
     if (status === 200 || status === 202) {
-      console.log(`IndexNow accepted submission with HTTP ${status}${text ? `: ${text}` : ""}`);
+      if (status === 202) {
+        console.log(
+          `IndexNow accepted submission with HTTP 202 (pending key validation)${text ? `: ${text}` : ""}`,
+        );
+        console.log(
+          "HTTP 202 does not prove key validation finished. Confirm the live key file after the workflow completes.",
+        );
+      } else {
+        console.log(`IndexNow accepted submission with HTTP 200${text ? `: ${text}` : ""}`);
+      }
       return { status, body: text };
     }
 
@@ -438,6 +484,13 @@ async function main() {
 
   assertKey(indexnow.key);
 
+  const host = hostFromOrigin(seo.origin);
+
+  if (options.verifyKeyOnly) {
+    await verifyKeyFile({ origin: seo.origin, key: indexnow.key, endpointHost: host });
+    return;
+  }
+
   const keyFile = join(options.publishDir, `${indexnow.key}.txt`);
   if (!existsSync(keyFile)) {
     throw new Error(
@@ -449,16 +502,22 @@ async function main() {
 
   const currentPages = readCurrentPages(options.publishDir, seo, options.assetNormalize);
   const previousManifest = loadPreviousManifest(options.previousManifest);
-  const manifest = buildManifest(currentPages, seo.origin, indexnow.key);
   const plan = resolveSubmission(options, currentPages, previousManifest, seo.origin);
 
   printPlan(plan);
 
   if (options.writeManifest) {
+    const pagesForManifest = options.publishable
+      ? buildPublishablePages(currentPages, previousManifest, options.scope, plan.urls)
+      : currentPages;
+    const manifest = buildManifest(pagesForManifest, seo.origin, indexnow.key);
     writeManifestFile(options.writeManifest, manifest);
+    if (options.publishable && options.scope === "urls") {
+      console.log(
+        `Publishable manifest: merged baseline; advanced fingerprints for ${plan.urls.length} submitted URL(s) only.`,
+      );
+    }
   }
-
-  const host = hostFromOrigin(seo.origin);
   const keyLocation = `${seo.origin}/${indexnow.key}.txt`;
 
   if (!plan.urls.length) {

@@ -1,0 +1,10 @@
+{
+  "origin": "https://buselworks.com",
+  "pages": [
+    { "path": "/", "file": "index.html" },
+    { "path": "/work/", "file": "work/index.html" },
+    { "path": "/services/", "file": "services/index.html" },
+    { "path": "/about/", "file": "about/index.html" },
+    { "path": "/contact/", "file": "contact/index.html" }
+  ]
+}

@@ -4,7 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack -p 3348 -H 127.0.0.1",
-    "build": "next build",
+    "build": "next build && node scripts/validate-indexnow.mjs ./out",
+    "indexnow:dry-run": "node scripts/indexnow.mjs --mode dry-run --scope auto --publish-dir ./out --routes ./src/seo-routes.json --config ./src/indexnow.json --asset-normalize next --write-manifest ./.tmp-indexnow-manifest.json",
+    "indexnow:dry-run:initial": "node scripts/indexnow.mjs --mode dry-run --scope initial --publish-dir ./out --routes ./src/seo-routes.json --config ./src/indexnow.json --asset-normalize next --write-manifest ./.tmp-indexnow-manifest.json",
+    "validate:indexnow": "node scripts/validate-indexnow.mjs ./out",
     "start": "next start -p 3348",
     "lint": "eslint",
     "capture-work": "node scripts/capture-work.mjs"
