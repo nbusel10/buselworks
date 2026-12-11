@@ -23,12 +23,17 @@ Reference implementation: Dr. Bluma Sapir (`drblumasapir.com`), including the ma
 4. Never submit staging/preview hosts, assets, or 404 URLs.
 5. Keep FTP `dangerous-clean-slate: false` (or equivalent) so verification files and the previous IndexNow baseline survive.
 
+## Deployment capability boundary
+
+Only **authorized production deploy workflows** may publish website content to production. IndexNow, analytics, SEO diagnostics, and maintenance workflows must not build the site or run full-tree FTP sync.
+
 ## Hard rules from the Bluma FTP incident
 
-- **Never** FTP `indexnow-manifest.json` from a one-file folder (for example `local-dir: ./.indexnow-current/`). `FTP-Deploy-Action` sync-deletes missing server files and will delete `{key}.txt` / wipe production.
-- Stage the manifest into the full publish tree, then FTP that full tree.
+- **Standalone** `.github/workflows/indexnow.yml` must **never** deploy website content: no site build, no `SamKirkland/FTP-Deploy-Action`, no full-tree FTP sync. Use `--live` (production sitemap + live HTML) and upload **only** `indexnow-manifest.json` via single-file `curl -T` / `ftp-put-one-file.sh`.
+- Share **`concurrency`** with the production deploy workflow on the same site so standalone IndexNow and production deploy cannot FTP concurrently.
+- **Production deploy** workflows may still use full-tree FTP for the intentional publish artifact; stage the manifest into that tree before the manifest FTP step — never `local-dir: ./.indexnow-current/` alone.
 - After the entire deploy workflow, verify `/{key}.txt` is still HTTP 200 with the exact plain-text key.
 - CI IndexNow submits must use `--hard-fail`. Soft-fail + publish-on-success advances the baseline and permanently discards pending URLs.
 - Preserve existing site keys and website functionality; do not rotate keys unless recovery requires it.
 
-Do not treat IndexNow as optional. If a site is missing it, or still has the one-file manifest FTP pattern, call that out and fix it before calling production SEO complete.
+Do not treat IndexNow as optional. If a site is missing it, still builds in standalone IndexNow, or uses full-tree FTP in standalone `indexnow.yml`, call that out and fix it before calling production SEO complete.

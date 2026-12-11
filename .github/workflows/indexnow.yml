@@ -1,10 +1,10 @@
 name: IndexNow
 
-# Manual troubleshooting / one-off submissions. Does not deploy the site.
+# Manual troubleshooting / one-off submissions.
+# NEVER build the site. NEVER use FTP-Deploy-Action. NEVER full-tree FTP sync.
+# Standalone IndexNow fingerprints LIVE production HTML via --live only.
+# Manifest upload is a single-file curl -T PUT (see scripts/ftp-put-one-file.sh).
 # Prefer the Deploy workflow production job IndexNow step for normal releases.
-#
-# CRITICAL (Bluma incident): Never FTP the manifest from .indexnow-current/ or any
-# one-file folder. Stage into the full publish tree, then FTP that tree.
 on:
   workflow_dispatch:
     inputs:
@@ -28,7 +28,8 @@ on:
         default: true
 
 concurrency:
-  group: indexnow-buselworks
+  # Serialize with production deploy (same host FTP); do not run alongside deploy.yml.
+  group: deploy-greengeeks
   cancel-in-progress: false
 
 permissions:
@@ -46,21 +47,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Standalone IndexNow safety check
+        run: node scripts/check-indexnow-standalone-safety.mjs
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-
-      - name: Build the site
-        env:
-          NEXT_PUBLIC_SITE_ENV: production
-          NEXT_PUBLIC_SITE_URL: https://buselworks.com
-          NEXT_PUBLIC_FORMSPREE_ID: ${{ secrets.NEXT_PUBLIC_FORMSPREE_ID }}
-          NEXT_PUBLIC_GA_ID: ${{ secrets.NEXT_PUBLIC_GA_ID }}
-        run: |
-          npm ci
-          npm run build
 
       - name: Fetch previous IndexNow manifest
         if: ${{ inputs.scope != 'verify-only' }}
@@ -76,14 +69,14 @@ jobs:
             rm -f .indexnow-previous/indexnow-manifest.json
           fi
 
-      - name: Write current IndexNow manifest
+      - name: Write current IndexNow manifest (live)
         if: ${{ inputs.scope != 'verify-only' }}
         run: |
           mkdir -p .indexnow-current
           node scripts/indexnow.mjs \
+            --live \
             --mode dry-run \
             --scope auto \
-            --publish-dir out \
             --routes src/seo-routes.json \
             --config src/indexnow.json \
             --asset-normalize next \
@@ -123,7 +116,6 @@ jobs:
           fi
           if [ "${CLEAN}" != "${KEY}" ]; then
             echo "Live key file content mismatch: ${KEY_URL}"
-            echo "Deploy production first so /${KEY}.txt is public, then re-run."
             exit 1
           fi
           echo "Key file returned HTTP 200 with the exact plain-text key."
@@ -151,10 +143,10 @@ jobs:
               exit 1
             fi
             node scripts/indexnow.mjs \
+              --live \
               --mode "${MODE}" \
               --scope urls \
               --urls "${URLS}" \
-              --publish-dir out \
               --routes src/seo-routes.json \
               --config src/indexnow.json \
               --asset-normalize next \
@@ -163,9 +155,9 @@ jobs:
               ${FAIL_MODE}
           else
             node scripts/indexnow.mjs \
+              --live \
               --mode "${MODE}" \
               --scope "${SCOPE}" \
-              --publish-dir out \
               --routes src/seo-routes.json \
               --config src/indexnow.json \
               --asset-normalize next \
@@ -174,7 +166,7 @@ jobs:
               ${FAIL_MODE}
           fi
 
-      - name: Stage IndexNow manifest for upload
+      - name: Write publishable IndexNow manifest (live)
         if: ${{ inputs.scope != 'verify-only' && (inputs.dry_run == false || inputs.dry_run == 'false') && steps.indexnow.outcome == 'success' }}
         env:
           SCOPE: ${{ inputs.scope }}
@@ -187,42 +179,41 @@ jobs:
           fi
           if [ "${SCOPE}" = "urls" ]; then
             node scripts/indexnow.mjs \
+              --live \
               --mode dry-run \
               --scope urls \
               --urls "${URLS}" \
-              --publish-dir out \
               --routes src/seo-routes.json \
               --config src/indexnow.json \
               --asset-normalize next \
               $PREV \
               --publishable \
-              --write-manifest out/indexnow-manifest.json \
+              --write-manifest .indexnow-current/indexnow-manifest.json \
               --skip-key-check
           else
             node scripts/indexnow.mjs \
+              --live \
               --mode dry-run \
               --scope "${SCOPE}" \
-              --publish-dir out \
               --routes src/seo-routes.json \
               --config src/indexnow.json \
               --asset-normalize next \
               $PREV \
               --publishable \
-              --write-manifest out/indexnow-manifest.json \
+              --write-manifest .indexnow-current/indexnow-manifest.json \
               --skip-key-check
           fi
 
-      - name: Publish IndexNow manifest
-        id: indexnow_manifest_ftp
+      - name: Upload IndexNow manifest only (FTP PUT)
         if: ${{ inputs.scope != 'verify-only' && (inputs.dry_run == false || inputs.dry_run == 'false') && steps.indexnow.outcome == 'success' }}
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ./out/
-          server-dir: ${{ secrets.FTP_SERVER_DIR }}
-          dangerous-clean-slate: false
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_SERVER_DIR: ${{ secrets.FTP_SERVER_DIR }}
+        run: |
+          chmod +x scripts/ftp-put-one-file.sh
+          scripts/ftp-put-one-file.sh .indexnow-current/indexnow-manifest.json indexnow-manifest.json
 
       - name: Verify IndexNow key still public
         if: ${{ always() && !cancelled() && (inputs.dry_run == false || inputs.dry_run == 'false') }}

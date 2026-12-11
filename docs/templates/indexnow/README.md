@@ -2,9 +2,10 @@
 
 Copy these files into a client repository and adapt paths. Behavior and protocol live in [`../../indexnow.md`](../../indexnow.md). Reference: Dr. Bluma Sapir (including the full-tree manifest FTP recovery).
 
-## Hard rule
+## Hard rules
 
-Never set FTP `local-dir` to `.indexnow-current/` or any one-file manifest folder. Stage `indexnow-manifest.json` into the full publish tree, FTP that tree, then run the post-workflow live key check. CI submits must use `--hard-fail`.
+1. **Standalone** `github-indexnow-workflow.yml` → `.github/workflows/indexnow.yml`: **never** build the site or use `FTP-Deploy-Action`. Use `--live` + single-file `ftp-put-one-file.sh` / `curl -T` for the manifest only.
+2. **Production deploy** snippet: never set FTP `local-dir` to `.indexnow-current/` alone. Stage `indexnow-manifest.json` into the full publish tree, FTP that tree, then run the post-workflow live key check. CI submits must use `--hard-fail`.
 
 ## Files
 
@@ -12,7 +13,8 @@ Never set FTP `local-dir` to `.indexnow-current/` or any one-file manifest folde
 | --- | --- |
 | `indexnow.json.example` | `src/indexnow.json` or `design/src/indexnow.json` (rename; generate a new key) |
 | `key.txt.example` | `public/{YOUR_KEY}.txt` (rename file to `{key}.txt`; body = key only) |
-| `indexnow.mjs` | `scripts/indexnow.mjs` |
+| `indexnow.mjs` + `indexnow-live.mjs` | `scripts/` (helper supports `--live` for standalone workflows) |
+| `ftp-put-one-file.sh` | `scripts/` (standalone manifest upload only) |
 | `routes.example.json` | Shape for `--routes` / project route registry bridge |
 | `github-production-snippet.yml` | Merge into the existing production deploy workflow (full-tree FTP + post-workflow key check) |
 | `github-indexnow-workflow.yml` | `.github/workflows/indexnow.yml` |

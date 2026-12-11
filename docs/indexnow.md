@@ -108,6 +108,40 @@ Keep a dedicated GitHub Actions workflow (or WordPress admin / WP-CLI path) that
 
 Keep `dry_run=true` until you intend a live POST.
 
+### Standalone `indexnow.yml` (critical safety rule)
+
+The dedicated **IndexNow** GitHub Actions workflow must **never** deploy website content. It exists only for verify / initial / URL / auto troubleshooting when you are **not** running a full production deploy.
+
+| Rule | Standalone `indexnow.yml` | Production deploy workflow |
+| --- | --- | --- |
+| Build site | **Never** (`npm run build`, `pnpm build`, `render-public`, etc.) | Yes — intentional production build |
+| Fingerprints | **`--live`**: fetch production `sitemap.xml` + live HTML | Local publish dir from the build just produced |
+| Manifest FTP | **Single-file** `curl -T` / `scripts/ftp-put-one-file.sh` only | Stage manifest into full publish tree; **full-tree** `FTP-Deploy-Action` is OK because that tree is the deploy artifact |
+| `FTP-Deploy-Action` | **Forbidden** | Allowed for the site + staged manifest |
+
+**Why:** A standalone workflow that builds the current git branch and FTP-syncs `publish/` / `out/` / `dist/` can push **unpublished branch content** to production (Dr. Bluma incident class).
+
+Regression gate (every repo): `node scripts/check-indexnow-standalone-safety.mjs` — fails if the standalone workflow builds the site or uses full-tree FTP. Unit tests in `scripts/indexnow-live.test.mjs` prove off-sitemap URLs are refused in `--live` mode.
+
+### Deployment capability boundary (permanent standard)
+
+Only an **explicitly authorized production deployment workflow** may publish website content (HTML, assets, `.htaccess`, redirects, staging-shaped builds, full-tree FTP sync). SEO, analytics, indexing, maintenance, and diagnostic workflows must **not** have general website deployment capabilities.
+
+| Workflow class | May build site | May full-tree FTP | May single-file manifest PUT | Fingerprints |
+| --- | --- | --- | --- | --- |
+| Production deploy | Yes | Yes (intended artifact) | Via staged manifest in publish tree | Local `--publish-dir` after build |
+| Standalone IndexNow | **Never** | **Never** | **Yes** (`curl -T` / `ftp-put-one-file.sh` only) | **`--live`** (production sitemap + live HTML) |
+
+Use a **shared GitHub Actions `concurrency` group** between standalone IndexNow and production deploy on the same site so they cannot run FTP against the host at the same time.
+
+Mock FTP regression (no production): `node scripts/ftp-put-mock-regression.mjs` (requires Git Bash + optional `ftp-srv` for local server).
+
+Local dry-run (no IndexNow POST):
+
+```bash
+node scripts/indexnow.mjs --live --mode dry-run --scope auto --routes src/seo-routes.json --config src/indexnow.json --asset-normalize next --skip-key-check
+```
+
 ## Do not submit
 
 - Staging or preview hosts
@@ -146,7 +180,8 @@ These are mandatory whenever IndexNow workflows are added or edited:
 
 | Regression | Pass criteria |
 | --- | --- |
-| Manifest FTP uses full publish tree | `local-dir` is `publish/`, `out/`, `dist/`, or web root — **never** `.indexnow-current/` |
+| Standalone workflow never deploys content | `indexnow.yml` has `--live`, no site build, no `FTP-Deploy-Action`; manifest via `curl -T` only (`check-indexnow-standalone-safety.mjs`) |
+| Manifest FTP uses full publish tree (**production deploy only**) | `local-dir` is `publish/`, `out/`, `dist/`, or web root — **never** `.indexnow-current/` |
 | Manifest is staged into that tree before FTP | Workflow copies `indexnow-manifest.json` into the publish dir after IndexNow success / `skip` |
 | Key survives workflow | Live `/{key}.txt` is HTTP 200 + exact plain text after site FTP **and** after manifest FTP |
 | Key failure withholds baseline | Failed live key check uses `--hard-fail`; Publish IndexNow manifest step does not run; previous remote manifest remains |
